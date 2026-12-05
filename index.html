@@ -325,14 +325,37 @@ const sound = {
       case 'win': {
         const arp = [523.25, 659.25, 783.99, 1046.5];
         for (let i = 0; i < arp.length; i++) this.tone(arp[i], 1.7, 0.038, 'sine', null, i * 0.18);
+        this.tone(1318.51, 2.2, 0.02, 'sine', null, 0.9);
         break;
       }
       case 'dead':
         this.tone(130.81, 3.2, 0.05, 'sine', 65.41);
         this.tone(98, 3.0, 0.026, 'sine', null, 0.2);
+        this.tone(65.41, 2.6, 0.016, 'sine', null, 1.1);
         break;
       case 'restart':
         this.tone(392, 0.9, 0.028, 'sine', 523.25);
+        this.tone(523.25, 1.1, 0.018, 'sine', null, 0.25);
+        break;
+      case 'bird':
+        for (let i = 0; i < 4; i++){
+          const f = 1800 + Math.random() * 900;
+          this.tone(f, 0.09, 0.012, 'sine', f * 1.12, i * 0.16);
+        }
+        break;
+      case 'bell':
+        this.tone(1567.98, 1.4, 0.02, 'sine');
+        this.tone(2093.0, 1.1, 0.012, 'sine', null, 0.06);
+        break;
+      case 'firefly':
+        this.tone(880, 0.28, 0.014, 'sine', 1108.73);
+        break;
+      case 'rain':
+        this.tone(523.25, 0.3, 0.02, 'sine', 440);
+        this.tone(659.25, 0.22, 0.012, 'sine', null, 0.09);
+        break;
+      case 'grow':
+        this.tone(293.66, 0.8, 0.02, 'sine', 466.16);
         break;
     }
   }
@@ -378,7 +401,8 @@ let hostState = null;
 let view = null;
 let peer = null, conn = null;
 let roomCode = '';
-let joinTimer = 0, lastRemote = 0;
+let joinTimer = 0;
+const rateQueue = [];
 let hoverIdx = -1;
 
 const press = { water: -9, light: -9, prune: -9, support: -9 };
@@ -392,6 +416,20 @@ const motes = [];
   const n = reduceMotion ? 14 : 30;
   for (let i = 0; i < n; i++){
     motes.push({ x: rnd(), y: rnd(), r: 0.8 + rnd() * 1.8, ph: rnd() * TAU, sp: 0.05 + rnd() * 0.12, ax: 0.4 + rnd() * 1.4, ay: 0.3 + rnd() * 1.1, a: 0.04 + rnd() * 0.11 });
+  }
+})();
+
+const fireflies = [];
+(function(){
+  const rnd = mulberry32(2024);
+  const n = reduceMotion ? 8 : 16;
+  for (let i = 0; i < n; i++){
+    fireflies.push({
+      x: rnd(), y: rnd(),
+      r: rnd() * TAU, sp: 0.5 + rnd() * 0.9,
+      ax: 40 + rnd() * 90, ay: 20 + rnd() * 50,
+      amp: 0.5 + rnd() * 0.5, ph: rnd() * TAU, blink: 0.6 + rnd() * 1.6
+    });
   }
 })();
 
@@ -428,49 +466,66 @@ function react(k){
   const by = baseY;
   const mid = s ? by - maxH * clamp(s.growth, 0, 1) * 0.5 : by - 60;
   if (k === 'water'){
-    for (let i = 0; i < 5; i++) spawnSpark(s ? W / 2 + (Math.random() - 0.5) * 60 : bx, s ? by - Math.random() * maxH * 0.5 : by - 50, 1);
-    addFlash(bx, by - (s ? maxH * 0.3 : 40), 52, 'sand');
+    for (let i = 0; i < 8; i++){
+      const px = bx + (Math.random() - 0.5) * 90;
+      const py = by - Math.random() * maxH * 0.7;
+      spawnSpark(px, py, 1);
+    }
+    addFlash(bx, by - (s ? maxH * 0.2 : 40), 62, 'sand');
     sound.play('water');
+    sound.play('rain');
   } else if (k === 'light'){
-    addFlash(bx, by - (s ? maxH * 0.6 : 80), 70, 'sand');
-    spawnSpark(bx, by - (s ? maxH * 0.7 : 90), 4);
+    addFlash(bx, by - (s ? maxH * 0.55 : 80), 84, 'sand');
+    for (let i = 0; i < 7; i++) spawnSpark(bx + (Math.random() - 0.5) * 70, by - Math.random() * maxH * 0.8, 1);
     sound.play('light');
+    if (Math.random() < 0.4) sound.play('bird');
   } else if (k === 'prune'){
-    for (let i = 0; i < 3; i++) spawnLeaf(s ? bx + (Math.random() - 0.5) * 40 : bx, mid, 1.2);
+    for (let i = 0; i < 6; i++) spawnLeaf(bx + (Math.random() - 0.5) * 50, by - Math.random() * maxH * 0.5, 1.4);
+    addFlash(bx, mid, 34, 'leaf');
     sound.play('prune');
   } else if (k === 'support'){
-    spawnSpark(bx + 26, by - maxH * 0.3, 3);
+    for (let i = 0; i < 6; i++) spawnSpark(bx + 26, by - Math.random() * maxH * 0.5, 1);
+    addFlash(bx + 30, by - maxH * 0.3, 40, 'sand');
     sound.play('support');
   } else if (k === 'crack'){
     visual.hurt = 1;
-    addFlash(bx, mid, 26, 'clay');
-    spawnSpark(bx, mid, 5);
+    addFlash(bx, mid, 30, 'clay');
+    for (let i = 0; i < 8; i++) spawnSpark(bx + (Math.random() - 0.5) * 40, mid + (Math.random() - 0.5) * 30, 1);
     sound.play('crack');
   } else if (k === 'break'){
     visual.hurt = 1;
-    for (let i = 0; i < 5; i++) spawnLeaf(bx + (Math.random() - 0.5) * 46, mid, 1.4);
+    for (let i = 0; i < 8; i++) spawnLeaf(bx + (Math.random() - 0.5) * 56, by - Math.random() * maxH * 0.6, 1.6);
+    addFlash(bx, mid, 40, 'clay');
     sound.play('break');
   } else if (k === 'wilt'){
-    for (let i = 0; i < 4; i++) spawnLeaf(bx + (Math.random() - 0.5) * 40, mid, 1.1);
+    for (let i = 0; i < 6; i++) spawnLeaf(bx + (Math.random() - 0.5) * 46, by - Math.random() * maxH * 0.6, 1.3);
     sound.play('wilt');
   } else if (k === 'mend'){
-    addFlash(bx, mid, 40, 'leaf');
+    addFlash(bx, mid, 44, 'leaf');
+    for (let i = 0; i < 6; i++) spawnSpark(bx, mid + (Math.random() - 0.5) * 30, 1);
     sound.play('mend');
   } else if (k === 'stage'){
-    addFlash(bx, by - maxH, 46, 'leaf');
-    spawnSpark(bx, by - maxH, 3);
+    addFlash(bx, by - maxH + 8, 54, 'leaf');
+    for (let i = 0; i < 8; i++) spawnSpark(bx + (Math.random() - 0.5) * 50, by - maxH + (Math.random() - 0.5) * 30, 1);
     sound.play('stage');
+    sound.play('bell');
   } else if (k === 'win'){
-    for (let i = 0; i < 14; i++) spawnSpark(bx, by - maxH, 1);
-    addFlash(bx, by - maxH, 90, 'sand');
+    for (let i = 0; i < 24; i++) spawnSpark(bx, by - maxH, 1);
+    for (let i = 0; i < 10; i++) spawnLeaf(bx + (Math.random() - 0.5) * 80, by - maxH * (0.7 + Math.random() * 0.3), 1.6);
+    addFlash(bx, by - maxH, 110, 'sand');
     sound.play('win');
   } else if (k === 'dead'){
-    for (let i = 0; i < 8; i++) spawnLeaf(bx + (Math.random() - 0.5) * 60, by - maxH * Math.random(), 1.8);
+    for (let i = 0; i < 14; i++) spawnLeaf(bx + (Math.random() - 0.5) * 70, by - maxH * Math.random(), 1.8);
     visual.hurt = 1;
     sound.play('dead');
   } else if (k === 'restart'){
     sound.play('restart');
   }
+}
+
+function ambientAmbience(){
+  if (Math.random() < 0.004) sound.play('bird');
+  if (Math.random() < 0.01) sound.play('firefly');
 }
 
 /* ---------- частицы и вспышки ---------- */
@@ -605,6 +660,7 @@ function applyAction(k){
       s.growth = Math.min(1, s.growth + 0.012);
       s.prunedUntil = s.t + 22;
       emit('prune');
+      sound.play('grow');
     }
   } else if (k === 'support'){
     s.support = 1;
@@ -659,7 +715,7 @@ function applyState(d){
   v.broken = !!d.b;
   v.dead = !!d.d;
   v.win = !!d.n;
-  v.pool += (num(d.p) - v.pool) * 0.7;
+  v.pool = num(d.p);
   if (num(d.wt) > v.wet) v.wet = num(d.wt);
 }
 
@@ -672,7 +728,8 @@ function stepGuest(dt){
   v.light += (v.tg.light - v.light) * k;
   v.support += (v.tg.support - v.support) * k;
   v.vigor += (v.tg.vigor - v.vigor) * k;
-  v.pool = Math.min(POOL_MAX, v.pool + REGEN * dt);
+  /* запас «время» полностью с сервера (каждые 500 мс), без локальной
+     регенерации — иначе кнопки «прыгают» вперёд-назад */
   v.wet = Math.max(0, v.wet - dt / 7);
   if (v.dead) v.deadAt += dt;
   if (v.win) v.winAt += dt;
@@ -751,8 +808,12 @@ function sendState(force){
 let lastSend = 0;
 function onHostData(d){
   if (!d || typeof d !== 'object' || d.t !== 'a' || typeof d.k !== 'string') return;
-  if (performance.now() - lastRemote < 130) return;
-  lastRemote = performance.now();
+  /* скользящее окно: допускаем короткий залп (например, 8 действий за 600 мс),
+     но режем настоящий флуд */
+  const now = performance.now();
+  rateQueue.push(now);
+  while (rateQueue.length && rateQueue[0] < now - 600) rateQueue.shift();
+  if (rateQueue.length > 8) return;
   if (!hostState) return;
   if (d.k === 'restart'){
     if (hostState.dead || hostState.win) restartRound();
@@ -905,10 +966,41 @@ function pointAt(pts, t){
 function drawBackground(){
   const grd = ctx.createLinearGradient(0, 0, 0, H);
   grd.addColorStop(0, rgba('bg', 1));
-  grd.addColorStop(0.62, rgba('bg', 1));
-  grd.addColorStop(1, rgba('deep', 0.6));
+  grd.addColorStop(0.72, rgba('bg', 1));
+  grd.addColorStop(1, rgba('deep', 0.62));
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, W, H);
+  /* медленно плывущий тёплый отсвет, как сумерки */
+  const tx = W * (0.5 + 0.18 * Math.sin(time * 0.03));
+  const ty = H * (0.3 + 0.12 * Math.cos(time * 0.02));
+  const sky = ctx.createRadialGradient(tx, ty, 20, tx, ty, Math.max(W, H) * 0.7);
+  sky.addColorStop(0, rgba('deep', 0.16 + 0.05 * Math.sin(time * 0.05)));
+  sky.addColorStop(0.6, rgba('deep', 0.06));
+  sky.addColorStop(1, rgba('deep', 0));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+}
+function drawFireflies(){
+  if (reduceMotion) return;
+  const bx = W / 2, by = baseY;
+  for (const f of fireflies){
+    const wob = 0.5 + 0.5 * Math.sin(time * f.blink + f.ph);
+    const a = f.r + time * 0.2;
+    const x = bx + Math.cos(a) * f.ax * (0.7 + 0.4 * Math.sin(time * 0.4 + f.ph));
+    const y = by - maxH * (0.25 + 0.5 * Math.abs(Math.sin(a * 1.3 + f.ph))) + Math.sin(time * f.sp + f.ph) * f.ay;
+    const alpha = 0.18 + 0.5 * wob;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(x, y, f.r * 0.6 + 0.5, 0, TAU);
+    ctx.fillStyle = rgba('sand', 1);
+    ctx.fill();
+    ctx.globalAlpha = alpha * 0.5;
+    ctx.beginPath();
+    ctx.arc(x, y, f.r + 2.2, 0, TAU);
+    ctx.fillStyle = rgba('sand', 1);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 }
 function drawMotes(){
   for (const m of motes){
@@ -1405,6 +1497,7 @@ function draw(){
   drawPlant(s);
   drawParticles();
   drawFlashes();
+  drawFireflies();
   drawStageDots(s);
   drawTimeBar(s);
   drawActions(s);
@@ -1444,7 +1537,6 @@ function doAction(k){
   } else if (mode === 'guest'){
     if (conn && conn.open){
       try { conn.send({ t: 'a', k: k }); } catch(e){}
-      view.pool = Math.max(0, view.pool - cost);
     } else {
       sound.play('deny');
     }
@@ -1544,6 +1636,7 @@ function frame(now){
   else if (mode === 'guest' && view) stepGuest(dt);
   updateVisual(dt);
   stepParticles(dt);
+  if (mode !== 'idle') ambientAmbience();
   draw();
 }
 function init(){
